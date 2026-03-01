@@ -2,22 +2,19 @@ import { ApiProperty } from '@nestjs/swagger';
 import { IsEnum, IsNotEmpty } from 'class-validator';
 
 export enum MasterStatus {
-  WORKING = 'работает',
-  FIRED = 'уволен',
-  VACATION = 'отпуск',
-  SICK_LEAVE = 'больничный',
+  ACTIVE = 'active',
+  INACTIVE = 'inactive',
 }
 
 export class UpdateStatusDto {
   @ApiProperty({
-    example: 'работает',
+    example: 'active',
     description: 'Статус мастера',
     enum: MasterStatus,
   })
   @IsEnum(MasterStatus, {
-    message: 'Недопустимое значение статуса. Допустимые: работает, уволен, отпуск, больничный',
+    message: 'Недопустимое значение статуса. Допустимые: active, inactive',
   })
   @IsNotEmpty({ message: 'Статус обязателен' })
   status!: MasterStatus;
 }
-

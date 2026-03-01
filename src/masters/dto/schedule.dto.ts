@@ -1,4 +1,4 @@
-import { IsArray, IsDateString, IsBoolean, ValidateNested, IsOptional } from 'class-validator';
+import { IsArray, IsDateString, IsIn, IsOptional, IsString, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 import { ApiProperty } from '@nestjs/swagger';
 
@@ -7,9 +7,14 @@ export class ScheduleDayDto {
   @IsDateString()
   date!: string;
 
-  @ApiProperty({ example: true, description: 'true = рабочий день, false = выходной' })
-  @IsBoolean()
-  isWorkDay!: boolean;
+  @ApiProperty({ 
+    example: 'working', 
+    enum: ['working', 'day_off', 'vacation'],
+    description: 'Статус дня расписания'
+  })
+  @IsString()
+  @IsIn(['working', 'day_off', 'vacation'])
+  status!: string;
 }
 
 export class UpdateScheduleDto {

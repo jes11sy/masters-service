@@ -65,7 +65,7 @@ export class MastersController {
   @Get('schedules')
   @UseGuards(CookieJwtAuthGuard, RolesGuard)
   @ApiBearerAuth()
-  @Roles(UserRole.DIRECTOR, UserRole.ADMIN, UserRole.CALLCENTRE_ADMIN)
+  @Roles(UserRole.DIRECTOR, UserRole.ADMIN)
   @ApiOperation({ summary: 'Get all masters schedules for period (filtered by director cities)' })
   @ApiQuery({ name: 'startDate', required: true, type: String, description: 'YYYY-MM-DD' })
   @ApiQuery({ name: 'endDate', required: true, type: String, description: 'YYYY-MM-DD' })
@@ -80,7 +80,7 @@ export class MastersController {
   @Get('employees')
   @UseGuards(CookieJwtAuthGuard, RolesGuard)
   @ApiBearerAuth()
-  @Roles(UserRole.DIRECTOR, UserRole.ADMIN, UserRole.CALLCENTRE_ADMIN)
+  @Roles(UserRole.DIRECTOR, UserRole.ADMIN)
   @ApiOperation({ summary: 'Get all employees (masters, directors)' })
   @ApiQuery({ name: 'search', required: false, type: String })
   @ApiQuery({ name: 'role', required: false, type: String, enum: ['master', 'director'] })
@@ -96,7 +96,7 @@ export class MastersController {
   @Get('handover/summary')
   @UseGuards(CookieJwtAuthGuard, RolesGuard)
   @ApiBearerAuth()
-  @Roles(UserRole.DIRECTOR, UserRole.ADMIN, UserRole.CALLCENTRE_ADMIN)
+  @Roles(UserRole.DIRECTOR, UserRole.ADMIN)
   @ApiOperation({ summary: 'Get master handover summary' })
   async getHandoverSummary(@Request() req: any) {
     return this.mastersService.getHandoverSummary(req.user);
@@ -105,19 +105,19 @@ export class MastersController {
   @Get('handover/:id')
   @UseGuards(CookieJwtAuthGuard, RolesGuard)
   @ApiBearerAuth()
-  @Roles(UserRole.DIRECTOR, UserRole.ADMIN, UserRole.CALLCENTRE_ADMIN)
+  @Roles(UserRole.DIRECTOR, UserRole.ADMIN)
   @ApiOperation({ summary: 'Get master handover details' })
   async getHandoverDetails(@Param('id', ParseIntPipe) id: number) {
     return this.mastersService.getHandoverDetails(id);
   }
 
-  @Get('city/:city')
+  @Get('city/:cityId')
   @UseGuards(CookieJwtAuthGuard, RolesGuard)
   @ApiBearerAuth()
-  @Roles(UserRole.DIRECTOR, UserRole.ADMIN, UserRole.CALLCENTRE_ADMIN)
-  @ApiOperation({ summary: 'Get masters by city' })
-  async findByCity(@Param('city') city: string) {
-    return this.mastersService.findByCity(city);
+  @Roles(UserRole.DIRECTOR, UserRole.ADMIN)
+  @ApiOperation({ summary: 'Get masters by cityId' })
+  async findByCityId(@Param('cityId', ParseIntPipe) cityId: number) {
+    return this.mastersService.findByCityId(cityId);
   }
 
   // ==================== CRUD С ПАГИНАЦИЕЙ ====================
@@ -125,20 +125,21 @@ export class MastersController {
   @Get()
   @UseGuards(CookieJwtAuthGuard, RolesGuard)
   @ApiBearerAuth()
-  @Roles(UserRole.DIRECTOR, UserRole.ADMIN, UserRole.CALLCENTRE_ADMIN)
+  @Roles(UserRole.DIRECTOR, UserRole.ADMIN)
   @ApiOperation({ summary: 'Get all masters with pagination' })
-  @ApiQuery({ name: 'city', required: false, type: String })
-  @ApiQuery({ name: 'status', required: false, type: String })
+  @ApiQuery({ name: 'cityId', required: false, type: Number })
+  @ApiQuery({ name: 'status', required: false, type: String, enum: ['active', 'inactive'] })
   @ApiQuery({ name: 'page', required: false, type: Number, description: 'Page number (default: 1)' })
   @ApiQuery({ name: 'limit', required: false, type: Number, description: 'Items per page (default: 50, max: 200)' })
   async findAll(
-    @Query('city') city?: string,
+    @Query('cityId') cityIdStr?: string,
     @Query('status') status?: string,
     @Query('page', new DefaultValuePipe(1), ParseIntPipe) page?: number,
     @Query('limit', new DefaultValuePipe(50), ParseIntPipe) limit?: number,
     @Request() req?: any,
   ) {
-    return this.mastersService.findAll(city, status, req.user, page, limit);
+    const cityId = cityIdStr ? Number(cityIdStr) : undefined;
+    return this.mastersService.findAll(cityId, status, req.user, page, limit);
   }
 
   @Post()
@@ -155,7 +156,7 @@ export class MastersController {
   @Get(':id')
   @UseGuards(CookieJwtAuthGuard, RolesGuard)
   @ApiBearerAuth()
-  @Roles(UserRole.DIRECTOR, UserRole.ADMIN, UserRole.CALLCENTRE_ADMIN)
+  @Roles(UserRole.DIRECTOR, UserRole.ADMIN)
   @ApiOperation({ summary: 'Get master by ID' })
   async findOne(@Param('id', ParseIntPipe) id: number) {
     return this.mastersService.findOne(id);
@@ -186,7 +187,7 @@ export class MastersController {
   @Get(':id/orders')
   @UseGuards(CookieJwtAuthGuard, RolesGuard)
   @ApiBearerAuth()
-  @Roles(UserRole.DIRECTOR, UserRole.ADMIN, UserRole.CALLCENTRE_ADMIN, UserRole.MASTER)
+  @Roles(UserRole.DIRECTOR, UserRole.ADMIN, UserRole.MASTER)
   @ApiOperation({ summary: 'Get master orders statistics' })
   @ApiQuery({ name: 'startDate', required: false, type: String })
   @ApiQuery({ name: 'endDate', required: false, type: String })
@@ -214,7 +215,7 @@ export class MastersController {
   @Get(':id/schedule')
   @UseGuards(CookieJwtAuthGuard, RolesGuard)
   @ApiBearerAuth()
-  @Roles(UserRole.DIRECTOR, UserRole.ADMIN, UserRole.CALLCENTRE_ADMIN)
+  @Roles(UserRole.DIRECTOR, UserRole.ADMIN)
   @ApiOperation({ summary: 'Get master schedule by ID' })
   @ApiQuery({ name: 'startDate', required: false, type: String, description: 'YYYY-MM-DD' })
   @ApiQuery({ name: 'endDate', required: false, type: String, description: 'YYYY-MM-DD' })
@@ -246,7 +247,7 @@ export class MastersController {
   async updateDocuments(
     @Param('id', ParseIntPipe) id: number,
     @Request() req: any,
-    @Body() body: { contractDoc?: string; passportDoc?: string },
+    @Body() body: { contract?: string; passport?: string },
   ) {
     // Мастер может редактировать только свои документы
     if (req.user.role === UserRole.MASTER && id !== req.user.userId) {

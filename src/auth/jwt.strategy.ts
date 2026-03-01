@@ -51,7 +51,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) implements OnModuleI
       userId: payload.sub,
       login: payload.login,
       role: payload.role,
-      cities: payload.cities,
+      cityIds: payload.cityIds || [],
     };
   }
 }

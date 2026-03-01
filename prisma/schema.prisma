@@ -1,113 +1,143 @@
 generator client {
-  provider = "prisma-client-js"
+  provider        = "prisma-client-js"
+  previewFeatures = ["multiSchema"]
 }
 
 datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
+  schemas  = ["auth_service", "orders_service", "references_service"]
 }
 
+// ─────────────────────────────────────────
+// Schema: auth_service
+// ─────────────────────────────────────────
+
+/// Мастера (исполнители заказов)
 model Master {
-  id          Int      @id @default(autoincrement())
-  cities      String[]
-  name        String
-  login       String?  @unique
-  password    String?
-  passportDoc String?  @map("passport_doc")
-  contractDoc String?  @map("contract_doc")
-  statusWork  String   @map("status_work")
-  dateCreate  DateTime @default(now()) @map("date_create")
-  note        String?
-  tgId        String?  @map("tg_id")
-  chatId      String?  @map("chat_id")
-  createdAt   DateTime @default(now()) @map("created_at")
-  updatedAt   DateTime @updatedAt @map("updated_at")
-  
-  orders    Order[]
+  id        Int       @id @default(autoincrement())
+  role      String    @db.VarChar(50)              /// Роль пользователя
+  name      String    @db.VarChar(255)             /// ФИО
+  login     String?   @unique @db.VarChar(255)     /// Логин (опционально)
+  password  String?   @db.VarChar(255)             /// Хеш пароля (opionally)
+  status    String    @db.VarChar(50)              /// Статус (active/inactive)
+  cityIds   Int[]     @default([]) @map("city_ids") /// ID городов из references_service
+  passport  String?   @db.VarChar(500)             /// Ссылка на скан паспорта
+  contract  String?   @db.VarChar(500)             /// Ссылка на скан договора
+  note      String?   @db.Text                    /// Заметка
+  chatId    String?   @map("chat_id") @db.VarChar(50) /// Telegram Chat ID
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")           /// Soft delete
+
   schedules MasterSchedule[]
 
-  // ✅ FIX #167: Оптимизированные индексы (удалены дубликаты)
-  // REMOVED: @@index([login]) — @unique уже создаёт индекс автоматически
-  @@index([statusWork, dateCreate]) // Для фильтрации и сортировки (покрывает statusWork-only)
-  // REMOVED: @@index([statusWork]) — дубликат, покрыт [statusWork, dateCreate]
-  // ✅ FIX #164: GIN индекс для поиска по массиву городов (PostgreSQL)
-  @@index([cities], type: Gin)
-  @@map("master")
+  @@index([status])
+  @@index([name])
+  @@index([chatId])
+  @@schema("auth_service")
+  @@map("masters")
 }
 
+/// Расписание мастеров
 model MasterSchedule {
   id        Int      @id @default(autoincrement())
-  masterId  Int      @map("master_id")
-  date      DateTime @db.Date
-  isWorkDay Boolean  @default(true) @map("is_work_day")
+  masterId  Int      @map("master_id")             /// FK на masters
+  date      DateTime @db.Date                      /// Дата
+  status    String   @db.VarChar(50)               /// working/day_off/vacation
+  note      String?  @db.Text                     /// Заметка
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
   master Master @relation(fields: [masterId], references: [id], onDelete: Cascade)
 
   @@unique([masterId, date])
-  @@index([masterId, date])
+  @@index([masterId])
   @@index([date])
-  @@map("master_schedule")
+  @@index([status])
+  @@index([date, status])
+  @@schema("auth_service")
+  @@map("master_schedules")
 }
 
+// ─────────────────────────────────────────
+// Schema: references_service (read-only)
+// ─────────────────────────────────────────
+
+model City {
+  id       Int     @id @default(autoincrement())
+  name     String  @unique @db.VarChar(100)
+  code     String  @unique @db.VarChar(20)
+  isActive Boolean @default(true) @map("is_active")
+
+  @@schema("references_service")
+  @@map("cities")
+}
+
+// ─────────────────────────────────────────
+// Schema: orders_service (read-only для masters-service)
+// ─────────────────────────────────────────
+
+/// Заказы (read-only)
 model Order {
-  id                   Int       @id @default(autoincrement())
-  rk                   String
-  city                 String
-  avitoName            String?   @map("avito_name")
-  phone                String
-  typeOrder            String    @map("type_order")
-  clientName           String    @map("client_name")
-  address              String
-  dateMeeting          DateTime  @map("date_meeting")
-  typeEquipment        String    @map("type_equipment")
-  problem              String
-  callRecord           String?   @map("call_record")
-  statusOrder          String    @map("status_order")
-  masterId             Int?      @map("master_id")
-  result               Decimal?  @db.Decimal(10, 2)
-  expenditure          Decimal?  @db.Decimal(10, 2)
-  clean                Decimal?  @db.Decimal(10, 2)
-  masterChange         Decimal?  @map("master_change") @db.Decimal(10, 2)
-  bsoDoc               String[]  @default([]) @map("bso_doc")
-  expenditureDoc       String[]  @default([]) @map("expenditure_doc")
-  operatorNameId       Int       @map("operator_name_id")
-  createDate           DateTime  @map("create_date")
-  closingData          DateTime? @map("closing_data")
-  createdAt            DateTime  @default(now()) @map("created_at")
-  updatedAt            DateTime  @updatedAt @map("updated_at")
-  avitoChatId          String?   @map("avito_chatid")
-  callId               String?   @map("call_id")
-  prepayment           Decimal?  @db.Decimal(10, 2)
-  dateClosmod          DateTime? @map("date_closmod")
-  comment              String?
-  cashSubmissionStatus String?   @default("Готово") @map("cash_submission_status")
-  cashSubmissionDate   DateTime? @map("cash_submission_date")
-  cashSubmissionAmount Decimal?  @map("cash_submission_amount") @db.Decimal(10, 2)
-  cashReceiptDoc       String?   @map("cash_receipt_doc")
-  cashApprovedBy       Int?      @map("cash_approved_by")
-  cashApprovedDate     DateTime? @map("cash_approved_date")
-  // ✅ FIX #146: SetNull - заказ остаётся, мастер открепляется
-  master               Master?   @relation(fields: [masterId], references: [id], onDelete: SetNull)
-  
-  // Существующие индексы
-  @@index([statusOrder, city])
-  @@index([closingData])
-  @@index([masterId, city, closingData])
-  @@index([phone])
-  @@index([createDate, city])
-  @@index([operatorNameId])
-  @@index([createDate])
-  @@index([avitoName])
-  
-  // ✅ FIX #167: Оптимизированные индексы (удалены дубликаты)
-  @@index([masterId, statusOrder]) // Покрывает masterId-only запросы (leftmost prefix)
-  @@index([masterId, createDate]) // Для статистики по датам
-  @@index([statusOrder, cashSubmissionStatus]) // Для getHandoverSummary
-  // REMOVED: @@index([cashSubmissionStatus, statusOrder]) — альтернативный порядок редко нужен
-  // REMOVED: @@index([masterId]) — дубликат, покрыт [masterId, statusOrder]
-  
+  id          Int       @id @default(autoincrement())
+  cityId      Int       @map("city_id")
+  masterId    Int?      @map("master_id")
+  operatorId  Int       @map("operator_id")
+  statusId    Int       @map("status_id")
+  clientName  String    @map("client_name") @db.VarChar(255)
+  phone       String    @db.VarChar(20)
+  address     String    @db.Text
+  dateMeeting DateTime  @map("date_meeting")
+  result      Decimal?  @db.Decimal(10, 2)
+  expenditure Decimal?  @db.Decimal(10, 2)
+  clean       Decimal?  @db.Decimal(10, 2)
+  masterChange Decimal? @map("master_change") @db.Decimal(10, 2)
+  prepayment  Decimal?  @db.Decimal(10, 2)
+  closingAt   DateTime? @map("closing_at")
+  hasPoverka  Boolean   @default(false) @map("has_poverka")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  cashSubmission CashSubmission?
+  status         OrderStatus @relation(fields: [statusId], references: [id])
+
+  @@index([masterId])
+  @@index([statusId])
+  @@index([cityId])
+  @@index([dateMeeting])
+  @@index([masterId, statusId])
+  @@schema("orders_service")
   @@map("orders")
 }
 
+/// Статусы заказов (read-only)
+model OrderStatus {
+  id   Int    @id @default(autoincrement())
+  name String @unique @db.VarChar(100)
+  code String @unique @db.VarChar(50)
+
+  orders Order[]
+
+  @@schema("orders_service")
+  @@map("order_statuses")
+}
+
+/// Сдача кассы по заказам
+model CashSubmission {
+  id          Int       @id @default(autoincrement())
+  orderId     Int       @unique @map("order_id")
+  status      String    @db.VarChar(50)
+  amount      Decimal   @db.Decimal(10, 2)
+  receiptDoc  String?   @map("receipt_doc") @db.VarChar(500)
+  submittedAt DateTime? @map("submitted_at")
+  approvedBy  Int?      @map("approved_by")
+  approvedAt  DateTime? @map("approved_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@schema("orders_service")
+  @@map("cash_submissions")
+}

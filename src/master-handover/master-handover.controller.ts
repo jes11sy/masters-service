@@ -12,7 +12,7 @@ export class MasterHandoverController {
   @Get('summary')
   @UseGuards(CookieJwtAuthGuard, RolesGuard)
   @ApiBearerAuth()
-  @Roles(UserRole.DIRECTOR, UserRole.CALLCENTRE_ADMIN)
+  @Roles(UserRole.DIRECTOR, UserRole.ADMIN)
   @ApiOperation({ summary: 'Get master handover summary' })
   async getHandoverSummary(@Request() req: any) {
     return this.mastersService.getHandoverSummary(req.user);
@@ -22,7 +22,7 @@ export class MasterHandoverController {
   @Get(':id')
   @UseGuards(CookieJwtAuthGuard, RolesGuard)
   @ApiBearerAuth()
-  @Roles(UserRole.DIRECTOR, UserRole.CALLCENTRE_ADMIN)
+  @Roles(UserRole.DIRECTOR, UserRole.ADMIN)
   @ApiOperation({ summary: 'Get master handover details' })
   async getHandoverDetails(@Param('id', ParseIntPipe) id: number) {
     return this.mastersService.getHandoverDetails(id);
@@ -32,7 +32,7 @@ export class MasterHandoverController {
   @Post('approve/:orderId')
   @UseGuards(CookieJwtAuthGuard, RolesGuard)
   @ApiBearerAuth()
-  @Roles(UserRole.DIRECTOR, UserRole.CALLCENTRE_ADMIN)
+  @Roles(UserRole.DIRECTOR, UserRole.ADMIN)
   @ApiOperation({ summary: 'Approve master handover' })
   async approveHandover(@Param('orderId', ParseIntPipe) orderId: number, @Request() req: any) {
     return this.mastersService.approveMasterHandover(orderId, req.user);
@@ -42,7 +42,7 @@ export class MasterHandoverController {
   @Post('reject/:orderId')
   @UseGuards(CookieJwtAuthGuard, RolesGuard)
   @ApiBearerAuth()
-  @Roles(UserRole.DIRECTOR, UserRole.CALLCENTRE_ADMIN)
+  @Roles(UserRole.DIRECTOR, UserRole.ADMIN)
   @ApiOperation({ summary: 'Reject master handover' })
   async rejectHandover(@Param('orderId', ParseIntPipe) orderId: number, @Request() req: any) {
     return this.mastersService.rejectMasterHandover(orderId, req.user);

@@ -5,38 +5,19 @@ import { UpdateMasterDto } from './dto/update-master.dto';
 import * as bcrypt from 'bcryptjs';
 import { Prisma } from '@prisma/client';
 
-// ==================== КОНСТАНТЫ ====================
-
 const BCRYPT_ROUNDS = 12;
 
-// Статусы мастера
 export const MASTER_STATUSES = {
-  WORKING: 'работает',
-  FIRED: 'уволен',
-  VACATION: 'отпуск',
-  SICK_LEAVE: 'больничный',
+  ACTIVE: 'active',
+  INACTIVE: 'inactive',
 } as const;
 
 export const ALLOWED_MASTER_STATUSES = Object.values(MASTER_STATUSES);
 
-// Статусы заказов
-export const ORDER_STATUSES = {
-  CLOSED: 'Закрыт',
-  IN_PROGRESS: 'В работе',
-  ASSIGNED: 'Назначен мастер',
-  ON_WAY: 'Мастер выехал',
-  READY: 'Готово',
-} as const;
+// Status codes for orders (used for cash submission handover logic)
+const CLOSED_ORDER_STATUS_CODE = 'closed';
+const CASH_SUBMISSION_PENDING_STATUSES = ['pending', 'under_review'];
 
-// Статусы сдачи наличных
-export const CASH_SUBMISSION_STATUSES = {
-  NOT_SENT: 'Не отправлено',
-  PENDING: 'На проверке',
-  APPROVED: 'Одобрено',
-  REJECTED: 'Отклонено',
-} as const;
-
-// Пагинация
 const DEFAULT_PAGE = 1;
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 200;
@@ -47,16 +28,10 @@ export class MastersService {
 
   constructor(private prisma: PrismaService) {}
 
-  /**
-   * Безопасное хеширование пароля
-   */
   private async hashPassword(password: string): Promise<string> {
     return bcrypt.hash(password, BCRYPT_ROUNDS);
   }
 
-  /**
-   * Валидация допустимого статуса
-   */
   private validateStatus(status: string): void {
     if (!ALLOWED_MASTER_STATUSES.includes(status as any)) {
       throw new BadRequestException(
@@ -65,9 +40,6 @@ export class MastersService {
     }
   }
 
-  /**
-   * Нормализация параметров пагинации
-   */
   private normalizePagination(page?: number, limit?: number): { skip: number; take: number; page: number; limit: number } {
     const normalizedPage = Math.max(1, page || DEFAULT_PAGE);
     const normalizedLimit = Math.min(MAX_LIMIT, Math.max(1, limit || DEFAULT_LIMIT));
@@ -79,35 +51,29 @@ export class MastersService {
     };
   }
 
-  async findAll(city?: string, status?: string, user?: any, page?: number, limit?: number) {
-    // Валидация статуса
+  async findAll(cityId?: number, status?: string, user?: any, page?: number, limit?: number) {
     if (status && status !== 'all') {
       this.validateStatus(status);
     }
 
     const where: Prisma.MasterWhereInput = {};
 
-    // Фильтрация по городам директора
-    if (user?.role === 'director' && user?.cities && user.cities.length > 0) {
-      where.cities = { hasSome: user.cities };
-      
-      // Если директор дополнительно фильтрует по конкретному городу из своего списка
-      if (city && city !== 'all' && user.cities.includes(city)) {
-        where.cities = { has: city };
+    if (user?.role === 'director' && user?.cityIds && user.cityIds.length > 0) {
+      if (cityId && user.cityIds.includes(cityId)) {
+        where.cityIds = { has: cityId };
+      } else {
+        where.cityIds = { hasSome: user.cityIds };
       }
-    } else if (city && city !== 'all') {
-      // Для админа можно фильтровать по любому городу
-      where.cities = { has: city };
+    } else if (cityId) {
+      where.cityIds = { has: cityId };
     }
 
     if (status && status !== 'all') {
-      where.statusWork = status;
+      where.status = status;
     }
 
-    // Пагинация
     const { skip, take, page: normalizedPage, limit: normalizedLimit } = this.normalizePagination(page, limit);
 
-    // Параллельные запросы для данных и подсчёта
     const [masters, total] = await Promise.all([
       this.prisma.master.findMany({
         where,
@@ -115,20 +81,18 @@ export class MastersService {
           id: true,
           name: true,
           login: true,
-          cities: true,
-          statusWork: true,
-          dateCreate: true,
+          cityIds: true,
+          status: true,
           note: true,
-          tgId: true,
           chatId: true,
-          passportDoc: true,
-          contractDoc: true,
+          passport: true,
+          contract: true,
           createdAt: true,
           updatedAt: true,
         },
         orderBy: [
-          { statusWork: 'asc' },
-          { dateCreate: 'desc' },
+          { status: 'asc' },
+          { createdAt: 'desc' },
         ],
         skip,
         take,
@@ -136,7 +100,7 @@ export class MastersService {
       this.prisma.master.count({ where }),
     ]);
 
-    this.logger.log(`Retrieved ${masters.length} masters (page: ${normalizedPage}, city: ${city || 'all'}, status: ${status || 'all'})`);
+    this.logger.log(`Retrieved ${masters.length} masters (page: ${normalizedPage}, cityId: ${cityId || 'all'}, status: ${status || 'all'})`);
 
     return {
       success: true,
@@ -163,14 +127,12 @@ export class MastersService {
         id: true,
         name: true,
         login: true,
-        cities: true,
-        statusWork: true,
-        dateCreate: true,
+        cityIds: true,
+        status: true,
         note: true,
-        tgId: true,
         chatId: true,
-        passportDoc: true,
-        contractDoc: true,
+        passport: true,
+        contract: true,
         createdAt: true,
         updatedAt: true,
       },
@@ -186,17 +148,16 @@ export class MastersService {
     };
   }
 
-  async findByCity(city: string) {
+  async findByCityId(cityId: number) {
     const masters = await this.prisma.master.findMany({
       where: {
-        cities: { has: city },
-        statusWork: MASTER_STATUSES.WORKING,
+        cityIds: { has: cityId },
+        status: MASTER_STATUSES.ACTIVE,
       },
       select: {
         id: true,
         name: true,
-        cities: true,
-        tgId: true,
+        cityIds: true,
         chatId: true,
       },
       orderBy: { name: 'asc' },
@@ -210,21 +171,19 @@ export class MastersService {
   }
 
   async create(createMasterDto: CreateMasterDto) {
-    const { password, cities, login, ...masterData } = createMasterDto;
+    const { password, cityIds, login, ...masterData } = createMasterDto;
 
-    // Проверка уникальности логина
     if (login) {
       const existingMaster = await this.prisma.master.findUnique({
         where: { login },
         select: { id: true },
       });
-      
+
       if (existingMaster) {
         throw new BadRequestException(`Логин "${login}" уже используется`);
       }
     }
 
-    // Хэшируем пароль с улучшенным алгоритмом
     const hashedPassword = password ? await this.hashPassword(password) : undefined;
 
     const master = await this.prisma.master.create({
@@ -232,22 +191,20 @@ export class MastersService {
         ...masterData,
         login,
         password: hashedPassword,
-        cities: cities || [],
-        statusWork: createMasterDto.statusWork || MASTER_STATUSES.WORKING,
-        dateCreate: new Date(),
+        cityIds: cityIds || [],
+        status: createMasterDto.status || MASTER_STATUSES.ACTIVE,
+        role: 'master',
       },
       select: {
         id: true,
         name: true,
         login: true,
-        cities: true,
-        statusWork: true,
-        dateCreate: true,
+        cityIds: true,
+        status: true,
         note: true,
-        tgId: true,
         chatId: true,
-        passportDoc: true,
-        contractDoc: true,
+        passport: true,
+        contract: true,
         createdAt: true,
         updatedAt: true,
       },
@@ -269,40 +226,36 @@ export class MastersService {
   }
 
   async update(id: number, updateMasterDto: UpdateMasterDto, requestUser?: any) {
-    const { password, cities, login, ...masterData } = updateMasterDto;
+    const { password, cityIds, login, ...masterData } = updateMasterDto;
 
-    // Проверяем существование мастера
-    const existingMaster = await this.prisma.master.findUnique({ 
+    const existingMaster = await this.prisma.master.findUnique({
       where: { id },
       select: { id: true, login: true, name: true },
     });
-    
+
     if (!existingMaster) {
       throw new NotFoundException(`Master with ID ${id} not found`);
     }
 
-    // Проверка уникальности логина при изменении
     if (login && login !== existingMaster.login) {
       const loginExists = await this.prisma.master.findUnique({
         where: { login },
         select: { id: true },
       });
-      
+
       if (loginExists) {
         throw new BadRequestException(`Логин "${login}" уже используется`);
       }
     }
 
-    // Подготавливаем данные для обновления
     const updateData: Prisma.MasterUpdateInput = {
       ...masterData,
       updatedAt: new Date(),
     };
 
-    // Хэшируем пароль с улучшенным алгоритмом
     if (password) {
       updateData.password = await this.hashPassword(password);
-      
+
       this.logger.warn({
         action: 'PASSWORD_CHANGED',
         masterId: id,
@@ -312,14 +265,12 @@ export class MastersService {
       });
     }
 
-    // Обновляем логин
     if (login !== undefined) {
       updateData.login = login;
     }
 
-    // Обновляем города, если предоставлены
-    if (cities !== undefined) {
-      updateData.cities = cities;
+    if (cityIds !== undefined) {
+      updateData.cityIds = cityIds;
     }
 
     const master = await this.prisma.master.update({
@@ -329,14 +280,12 @@ export class MastersService {
         id: true,
         name: true,
         login: true,
-        cities: true,
-        statusWork: true,
-        dateCreate: true,
+        cityIds: true,
+        status: true,
         note: true,
-        tgId: true,
         chatId: true,
-        passportDoc: true,
-        contractDoc: true,
+        passport: true,
+        contract: true,
         createdAt: true,
         updatedAt: true,
       },
@@ -359,13 +308,11 @@ export class MastersService {
   }
 
   async updateStatus(id: number, status: string, requestUser?: any) {
-    // Валидация статуса
     this.validateStatus(status);
 
-    // Проверяем существование мастера
     const existingMaster = await this.prisma.master.findUnique({
       where: { id },
-      select: { id: true, name: true, statusWork: true },
+      select: { id: true, name: true, status: true },
     });
 
     if (!existingMaster) {
@@ -374,11 +321,11 @@ export class MastersService {
 
     const master = await this.prisma.master.update({
       where: { id },
-      data: { statusWork: status },
+      data: { status },
       select: {
         id: true,
         name: true,
-        statusWork: true,
+        status: true,
       },
     });
 
@@ -386,7 +333,7 @@ export class MastersService {
       action: 'STATUS_CHANGED',
       masterId: id,
       masterName: master.name,
-      oldStatus: existingMaster.statusWork,
+      oldStatus: existingMaster.status,
       newStatus: status,
       by: requestUser?.userId || 'unknown',
       timestamp: new Date().toISOString(),
@@ -400,20 +347,18 @@ export class MastersService {
   }
 
   async remove(id: number) {
-    // Проверяем существование мастера
     const existingMaster = await this.prisma.master.findUnique({ where: { id } });
     if (!existingMaster) {
       throw new NotFoundException(`Master with ID ${id} not found`);
     }
 
-    // Проверяем, есть ли у мастера заказы
     const ordersCount = await this.prisma.order.count({
       where: { masterId: id },
     });
 
     if (ordersCount > 0) {
       throw new BadRequestException(
-        `Cannot delete master with ${ordersCount} orders. Change status to "${MASTER_STATUSES.FIRED}" instead.`,
+        `Cannot delete master with ${ordersCount} orders. Change status to "${MASTER_STATUSES.INACTIVE}" instead.`,
       );
     }
 
@@ -428,29 +373,28 @@ export class MastersService {
   }
 
   async getOrdersStats(masterId: number, startDate?: string, endDate?: string) {
-    // Проверяем существование мастера
     const master = await this.prisma.master.findUnique({
       where: { id: masterId },
-      select: { id: true, name: true, cities: true },
+      select: { id: true, name: true, cityIds: true },
     });
 
     if (!master) {
       throw new NotFoundException(`Master with ID ${masterId} not found`);
     }
 
-    // Оптимизированный запрос с параметризацией (безопасно от SQL Injection)
     const stats = await this.prisma.$queryRaw<any[]>`
       SELECT 
         COUNT(*) as total_orders,
-        COUNT(*) FILTER (WHERE status_order = ${ORDER_STATUSES.CLOSED}) as completed_orders,
-        COUNT(*) FILTER (WHERE status_order IN (${ORDER_STATUSES.IN_PROGRESS}, ${ORDER_STATUSES.ASSIGNED}, ${ORDER_STATUSES.ON_WAY})) as in_progress_orders,
-        COALESCE(SUM(result) FILTER (WHERE result IS NOT NULL), 0) as total_revenue,
-        COALESCE(SUM(clean) FILTER (WHERE clean IS NOT NULL), 0) as clean_revenue,
-        COALESCE(SUM(master_change) FILTER (WHERE master_change IS NOT NULL), 0) as master_change_revenue
-      FROM orders
-      WHERE master_id = ${masterId}
-        ${startDate ? Prisma.sql`AND create_date >= ${new Date(startDate)}::timestamp` : Prisma.empty}
-        ${endDate ? Prisma.sql`AND create_date <= ${new Date(endDate)}::timestamp` : Prisma.empty}
+        COUNT(*) FILTER (WHERE os.code = ${CLOSED_ORDER_STATUS_CODE}) as completed_orders,
+        COUNT(*) FILTER (WHERE os.code != ${CLOSED_ORDER_STATUS_CODE}) as in_progress_orders,
+        COALESCE(SUM(o.result) FILTER (WHERE o.result IS NOT NULL), 0) as total_revenue,
+        COALESCE(SUM(o.clean) FILTER (WHERE o.clean IS NOT NULL), 0) as clean_revenue,
+        COALESCE(SUM(o.master_change) FILTER (WHERE o.master_change IS NOT NULL), 0) as master_change_revenue
+      FROM orders_service.orders o
+      JOIN orders_service.order_statuses os ON os.id = o.status_id
+      WHERE o.master_id = ${masterId}
+        ${startDate ? Prisma.sql`AND o.created_at >= ${new Date(startDate)}::timestamp` : Prisma.empty}
+        ${endDate ? Prisma.sql`AND o.created_at <= ${new Date(endDate)}::timestamp` : Prisma.empty}
     `;
 
     const stat = stats[0];
@@ -461,7 +405,7 @@ export class MastersService {
         master: {
           id: master.id,
           name: master.name,
-          cities: master.cities,
+          cityIds: master.cityIds,
         },
         orders: {
           total: parseInt(stat.total_orders),
@@ -477,60 +421,64 @@ export class MastersService {
     };
   }
 
-  /**
-   * ✅ ИСПРАВЛЕНО: Безопасный запрос без SQL Injection
-   */
   async getHandoverSummary(user?: any) {
-    // Базовые условия
-    const baseConditions = {
-      statusOrder: ORDER_STATUSES.READY,
-      cashSubmissionStatus: {
-        in: [CASH_SUBMISSION_STATUSES.NOT_SENT, CASH_SUBMISSION_STATUSES.PENDING],
-      },
+    const where: any = {
+      status: { in: CASH_SUBMISSION_PENDING_STATUSES },
     };
 
-    // Фильтр по городам директора
-    const cityCondition = (user?.role === 'director' && user?.cities?.length > 0)
-      ? { city: { in: user.cities } }
-      : {};
+    // Filter by director's city IDs
+    if (user?.role === 'director' && user?.cityIds?.length > 0) {
+      where.order = { cityId: { in: user.cityIds } };
+    }
 
-    // Безопасный запрос через Prisma ORM (без SQL Injection)
-    const ordersWithMasters = await this.prisma.order.groupBy({
-      by: ['masterId'],
-      where: {
-        ...baseConditions,
-        ...cityCondition,
-        masterId: { not: null },
-      },
-      _count: { id: true },
-      _sum: { clean: true },
+    const submissionsGrouped = await this.prisma.cashSubmission.groupBy({
+      by: ['orderId'],
+      where,
+      _sum: {},
     });
 
-    // Получаем информацию о мастерах
-    const masterIds = ordersWithMasters
-      .map(o => o.masterId)
-      .filter((id): id is number => id !== null);
+    // Get order IDs from submissions
+    const orderIds = submissionsGrouped.map((s) => s.orderId);
 
+    const orders = await this.prisma.order.findMany({
+      where: { id: { in: orderIds }, masterId: { not: null } },
+      select: {
+        id: true,
+        masterId: true,
+        clean: true,
+        cashSubmission: {
+          select: { status: true, amount: true },
+        },
+      },
+    });
+
+    // Group by masterId
+    const masterMap = new Map<number, { ordersCount: number; totalAmount: number }>();
+    for (const order of orders) {
+      if (!order.masterId) continue;
+      const existing = masterMap.get(order.masterId) ?? { ordersCount: 0, totalAmount: 0 };
+      masterMap.set(order.masterId, {
+        ordersCount: existing.ordersCount + 1,
+        totalAmount: existing.totalAmount + (order.clean?.toNumber() ?? 0),
+      });
+    }
+
+    const masterIds = [...masterMap.keys()];
     const masters = await this.prisma.master.findMany({
       where: { id: { in: masterIds } },
-      select: { id: true, name: true, cities: true },
+      select: { id: true, name: true, cityIds: true },
     });
 
-    const mastersMap = new Map(masters.map(m => [m.id, m]));
-
-    const mastersData = ordersWithMasters
-      .filter(o => o.masterId !== null && mastersMap.has(o.masterId))
-      .map(o => {
-        const master = mastersMap.get(o.masterId!)!;
-        return {
-          id: master.id,
-          name: master.name,
-          cities: master.cities,
-          totalAmount: o._sum.clean?.toNumber() || 0,
-          ordersCount: o._count.id,
-        };
-      })
-      .sort((a, b) => a.name.localeCompare(b.name));
+    const mastersData = masters.map((m) => {
+      const stats = masterMap.get(m.id)!;
+      return {
+        id: m.id,
+        name: m.name,
+        cityIds: m.cityIds,
+        totalAmount: stats.totalAmount,
+        ordersCount: stats.ordersCount,
+      };
+    }).sort((a, b) => a.name.localeCompare(b.name));
 
     const totalAmount = mastersData.reduce((sum, m) => sum + m.totalAmount, 0);
 
@@ -546,37 +494,33 @@ export class MastersService {
   async getHandoverDetails(masterId: number) {
     const master = await this.prisma.master.findUnique({
       where: { id: masterId },
-      select: {
-        id: true,
-        name: true,
-        cities: true,
-        orders: {
-          where: {
-            statusOrder: ORDER_STATUSES.READY,
-            cashSubmissionStatus: {
-              in: [CASH_SUBMISSION_STATUSES.NOT_SENT, CASH_SUBMISSION_STATUSES.PENDING],
-            },
-          },
-          select: {
-            id: true,
-            address: true,
-            problem: true,
-            result: true,
-            masterChange: true,
-            cashSubmissionStatus: true,
-            cashReceiptDoc: true,
-            clean: true,
-            createDate: true,
-            city: true,
-            rk: true,
-          },
-        },
-      },
+      select: { id: true, name: true, cityIds: true },
     });
 
     if (!master) {
       throw new NotFoundException('Master not found');
     }
+
+    const submissions = await this.prisma.cashSubmission.findMany({
+      where: {
+        status: { in: CASH_SUBMISSION_PENDING_STATUSES },
+        order: { masterId },
+      },
+      include: {
+        order: {
+          select: {
+            id: true,
+            address: true,
+            cityId: true,
+            result: true,
+            masterChange: true,
+            clean: true,
+            closingAt: true,
+          },
+        },
+      },
+      orderBy: { submittedAt: 'desc' },
+    });
 
     return {
       success: true,
@@ -584,10 +528,10 @@ export class MastersService {
         master: {
           id: master.id,
           name: master.name,
-          cities: master.cities,
+          cityIds: master.cityIds,
         },
-        orders: master.orders.map(order => ({
-          ...order,
+        submissions: submissions.map((s) => ({
+          ...s,
           masterName: master.name,
         })),
       },
@@ -596,7 +540,7 @@ export class MastersService {
 
   async getProfile(user: any) {
     const masterId = user?.userId;
-    
+
     if (!masterId) {
       throw new BadRequestException('Master ID not found in token');
     }
@@ -606,11 +550,9 @@ export class MastersService {
       select: {
         id: true,
         name: true,
-        cities: true,
-        statusWork: true,
-        dateCreate: true,
+        cityIds: true,
+        status: true,
         note: true,
-        tgId: true,
         chatId: true,
         createdAt: true,
         updatedAt: true,
@@ -641,20 +583,20 @@ export class MastersService {
       throw new BadRequestException('Director ID not found in token');
     }
 
-    const order = await this.prisma.order.findUnique({
-      where: { id: orderId },
+    const submission = await this.prisma.cashSubmission.findUnique({
+      where: { orderId },
     });
 
-    if (!order) {
-      throw new NotFoundException('Order not found');
+    if (!submission) {
+      throw new NotFoundException('Cash submission for this order not found');
     }
 
-    await this.prisma.order.update({
-      where: { id: orderId },
+    await this.prisma.cashSubmission.update({
+      where: { orderId },
       data: {
-        cashSubmissionStatus: CASH_SUBMISSION_STATUSES.APPROVED,
-        cashApprovedBy: directorId,
-        cashApprovedDate: new Date(),
+        status: 'approved',
+        approvedBy: directorId,
+        approvedAt: new Date(),
       },
     });
 
@@ -671,20 +613,20 @@ export class MastersService {
       throw new BadRequestException('Director ID not found in token');
     }
 
-    const order = await this.prisma.order.findUnique({
-      where: { id: orderId },
+    const submission = await this.prisma.cashSubmission.findUnique({
+      where: { orderId },
     });
 
-    if (!order) {
-      throw new NotFoundException('Order not found');
+    if (!submission) {
+      throw new NotFoundException('Cash submission for this order not found');
     }
 
-    await this.prisma.order.update({
-      where: { id: orderId },
+    await this.prisma.cashSubmission.update({
+      where: { orderId },
       data: {
-        cashSubmissionStatus: CASH_SUBMISSION_STATUSES.REJECTED,
-        cashApprovedBy: directorId,
-        cashApprovedDate: new Date(),
+        status: 'rejected',
+        approvedBy: directorId,
+        approvedAt: new Date(),
       },
     });
 
@@ -694,37 +636,28 @@ export class MastersService {
     };
   }
 
-  // ==================== SCHEDULE METHODS ====================
-
-  /**
-   * Получить расписание всех мастеров за период (с фильтрацией по городам директора)
-   */
   async getAllSchedules(user: any, startDate: string, endDate: string) {
-    // Фильтр по городам директора
     const where: Prisma.MasterWhereInput = {
-      statusWork: { not: MASTER_STATUSES.FIRED },
+      status: MASTER_STATUSES.ACTIVE,
     };
 
-    // Если директор - фильтруем по его городам
-    if (user?.role === 'director' && user?.cities && user.cities.length > 0) {
-      where.cities = { hasSome: user.cities };
+    if (user?.role === 'director' && user?.cityIds && user.cityIds.length > 0) {
+      where.cityIds = { hasSome: user.cityIds };
     }
 
-    // Получаем мастеров
     const masters = await this.prisma.master.findMany({
       where,
       select: {
         id: true,
         name: true,
-        statusWork: true,
-        cities: true,
+        status: true,
+        cityIds: true,
       },
       orderBy: { name: 'asc' },
     });
 
-    // Получаем расписание для всех мастеров за период одним запросом
-    const masterIds = masters.map(m => m.id);
-    
+    const masterIds = masters.map((m) => m.id);
+
     const schedules = await this.prisma.masterSchedule.findMany({
       where: {
         masterId: { in: masterIds },
@@ -736,28 +669,27 @@ export class MastersService {
       select: {
         masterId: true,
         date: true,
-        isWorkDay: true,
+        status: true,
       },
     });
 
-    // Группируем расписание по мастерам
-    const scheduleMap = new Map<number, { date: string; isWorkDay: boolean }[]>();
-    schedules.forEach(s => {
+    const scheduleMap = new Map<number, { date: string; status: string }[]>();
+    schedules.forEach((s) => {
       const dateStr = s.date.toISOString().slice(0, 10);
       if (!scheduleMap.has(s.masterId)) {
         scheduleMap.set(s.masterId, []);
       }
-      scheduleMap.get(s.masterId)!.push({ date: dateStr, isWorkDay: s.isWorkDay });
+      scheduleMap.get(s.masterId)!.push({ date: dateStr, status: s.status });
     });
 
     return {
       success: true,
       data: {
-        masters: masters.map(m => ({
+        masters: masters.map((m) => ({
           id: m.id,
           name: m.name,
-          statusWork: m.statusWork,
-          cities: m.cities,
+          status: m.status,
+          cityIds: m.cityIds,
           schedule: scheduleMap.get(m.id) || [],
         })),
         period: { startDate, endDate },
@@ -765,11 +697,7 @@ export class MastersService {
     };
   }
 
-  /**
-   * Получить расписание мастера за период
-   */
   async getSchedule(masterId: number, startDate?: string, endDate?: string) {
-    // Проверяем существование мастера
     const master = await this.prisma.master.findUnique({
       where: { id: masterId },
       select: { id: true, name: true },
@@ -779,9 +707,7 @@ export class MastersService {
       throw new NotFoundException(`Master with ID ${masterId} not found`);
     }
 
-    const where: Prisma.MasterScheduleWhereInput = {
-      masterId,
-    };
+    const where: Prisma.MasterScheduleWhereInput = { masterId };
 
     if (startDate || endDate) {
       where.date = {};
@@ -798,7 +724,7 @@ export class MastersService {
       select: {
         id: true,
         date: true,
-        isWorkDay: true,
+        status: true,
       },
       orderBy: { date: 'asc' },
     });
@@ -808,19 +734,15 @@ export class MastersService {
       data: {
         masterId,
         masterName: master.name,
-        schedule: schedule.map(s => ({
+        schedule: schedule.map((s) => ({
           date: s.date.toISOString().split('T')[0],
-          isWorkDay: s.isWorkDay,
+          status: s.status,
         })),
       },
     };
   }
 
-  /**
-   * ✅ ОПТИМИЗИРОВАНО: Bulk upsert для расписания
-   */
-  async updateSchedule(masterId: number, days: { date: string; isWorkDay: boolean }[]) {
-    // Проверяем существование мастера
+  async updateSchedule(masterId: number, days: { date: string; status: string }[]) {
     const master = await this.prisma.master.findUnique({
       where: { id: masterId },
       select: { id: true, name: true },
@@ -830,28 +752,22 @@ export class MastersService {
       throw new NotFoundException(`Master with ID ${masterId} not found`);
     }
 
-    // Оптимизация: используем executeRaw для bulk upsert (PostgreSQL)
-    // Это намного эффективнее чем N отдельных upsert операций
     if (days.length > 0) {
-      const values = days.map(day => ({
+      const values = days.map((day) => ({
         masterId,
         date: new Date(day.date),
-        isWorkDay: day.isWorkDay,
+        status: day.status,
       }));
 
-      // Используем транзакцию с deleteMany + createMany для атомарности
-      // Это эффективнее чем N отдельных upsert при больших объёмах
-      const dates = values.map(v => v.date);
-      
+      const dates = values.map((v) => v.date);
+
       await this.prisma.$transaction([
-        // Удаляем существующие записи за эти даты
         this.prisma.masterSchedule.deleteMany({
           where: {
             masterId,
             date: { in: dates },
           },
         }),
-        // Создаём новые записи
         this.prisma.masterSchedule.createMany({
           data: values,
           skipDuplicates: true,
@@ -877,12 +793,9 @@ export class MastersService {
     };
   }
 
-  /**
-   * Получить своё расписание (для мастера)
-   */
   async getOwnSchedule(user: any, startDate?: string, endDate?: string) {
     const masterId = user?.userId;
-    
+
     if (!masterId) {
       throw new BadRequestException('Master ID not found in token');
     }
@@ -890,12 +803,9 @@ export class MastersService {
     return this.getSchedule(masterId, startDate, endDate);
   }
 
-  /**
-   * Обновить своё расписание (для мастера)
-   */
-  async updateOwnSchedule(user: any, days: { date: string; isWorkDay: boolean }[]) {
+  async updateOwnSchedule(user: any, days: { date: string; status: string }[]) {
     const masterId = user?.userId;
-    
+
     if (!masterId) {
       throw new BadRequestException('Master ID not found in token');
     }
@@ -903,20 +813,14 @@ export class MastersService {
     return this.updateSchedule(masterId, days);
   }
 
-  /**
-   * Получить всех сотрудников (только мастера в этом сервисе)
-   * Для директоров используйте /api/v1/employees в users-service
-   */
   async getEmployees(query: any, user?: any) {
     const { search, role, page = 1, limit = 50 } = query;
     const { skip, take, page: normalizedPage, limit: normalizedLimit } = this.normalizePagination(page, limit);
 
-    // Валидация поискового запроса
     if (search && search.length > 100) {
       throw new BadRequestException('Search query must not exceed 100 characters');
     }
 
-    // Формируем условие для фильтрации
     const mastersWhere: Prisma.MasterWhereInput = search ? {
       OR: [
         { name: { contains: search, mode: 'insensitive' } },
@@ -924,12 +828,10 @@ export class MastersService {
       ],
     } : {};
 
-    // Для директора показываем только мастеров его городов
-    if (user?.role === 'director' && user?.cities && user.cities.length > 0) {
-      mastersWhere.cities = { hasSome: user.cities };
+    if (user?.role === 'director' && user?.cityIds && user.cityIds.length > 0) {
+      mastersWhere.cityIds = { hasSome: user.cityIds };
     }
 
-    // Если запрошены директоры — возвращаем пустой результат (они в users-service)
     if (role === 'director') {
       return {
         success: true,
@@ -951,12 +853,12 @@ export class MastersService {
           id: true,
           name: true,
           login: true,
-          cities: true,
-          statusWork: true,
-          dateCreate: true,
+          cityIds: true,
+          status: true,
           note: true,
+          createdAt: true,
         },
-        orderBy: { dateCreate: 'desc' },
+        orderBy: { createdAt: 'desc' },
       }),
       this.prisma.master.count({ where: mastersWhere }),
     ]);
@@ -971,10 +873,7 @@ export class MastersService {
     };
   }
 
-  /**
-   * Обновить документы мастера
-   */
-  async updateDocuments(id: number, body: { contractDoc?: string; passportDoc?: string }) {
+  async updateDocuments(id: number, body: { contract?: string; passport?: string }) {
     const master = await this.prisma.master.findUnique({
       where: { id },
       select: { id: true },
@@ -987,14 +886,14 @@ export class MastersService {
     const updated = await this.prisma.master.update({
       where: { id },
       data: {
-        ...(body.contractDoc !== undefined && { contractDoc: body.contractDoc }),
-        ...(body.passportDoc !== undefined && { passportDoc: body.passportDoc }),
+        ...(body.contract !== undefined && { contract: body.contract }),
+        ...(body.passport !== undefined && { passport: body.passport }),
       },
       select: {
         id: true,
         name: true,
-        contractDoc: true,
-        passportDoc: true,
+        contract: true,
+        passport: true,
       },
     });
 

@@ -1,5 +1,6 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsString, IsOptional, IsArray, MinLength, Matches } from 'class-validator';
+import { IsString, IsOptional, IsArray, MinLength, Matches, IsInt, IsIn } from 'class-validator';
+import { Type } from 'class-transformer';
 
 export class UpdateMasterDto {
   @ApiPropertyOptional({ example: 'Иван Иванов' })
@@ -25,28 +26,25 @@ export class UpdateMasterDto {
   )
   password?: string;
 
-  @ApiPropertyOptional({ example: ['Москва', 'Санкт-Петербург'] })
+  @ApiPropertyOptional({ example: [1, 2], description: 'ID городов из references_service' })
   @IsArray()
-  @IsString({ each: true })
+  @IsInt({ each: true })
+  @Type(() => Number)
   @IsOptional()
-  cities?: string[];
+  cityIds?: number[];
 
-  @ApiPropertyOptional({ example: 'работает' })
+  @ApiPropertyOptional({ example: 'active', enum: ['active', 'inactive'] })
   @IsString()
+  @IsIn(['active', 'inactive'])
   @IsOptional()
-  statusWork?: string;
+  status?: string;
 
   @ApiPropertyOptional({ example: 'Обновленная заметка' })
   @IsString()
   @IsOptional()
   note?: string;
 
-  @ApiPropertyOptional({ example: '123456789' })
-  @IsString()
-  @IsOptional()
-  tgId?: string;
-
-  @ApiPropertyOptional({ example: '123456789' })
+  @ApiPropertyOptional({ example: '123456789', description: 'Telegram Chat ID' })
   @IsString()
   @IsOptional()
   chatId?: string;
@@ -54,11 +52,10 @@ export class UpdateMasterDto {
   @ApiPropertyOptional({ example: 'new-passport.pdf' })
   @IsString()
   @IsOptional()
-  passportDoc?: string;
+  passport?: string;
 
   @ApiPropertyOptional({ example: 'new-contract.pdf' })
   @IsString()
   @IsOptional()
-  contractDoc?: string;
+  contract?: string;
 }
-
